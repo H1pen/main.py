@@ -1,4 +1,4 @@
-import asyncio, logging, os, re, threading
+import asyncio, logging, os, re, threading, time
 from flask import Flask
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandObject
@@ -18,11 +18,13 @@ MANAGED_GROUPS = [-1003670917930, -5551460697]
 SUPER_ADMIN = "jisw69"
 PREFIX = "... пишет-\n\n"
 FOOTER = "\n\n@PodslushanoMYschoolBot"
+COOLDOWN_SECONDS = 50
 
 bot = Bot(TOKEN)
 dp = Dispatcher()
 logging.basicConfig(level=logging.INFO)
 waiting = set()  # админ нажал /post и ждём его сообщение
+last_post_time: dict[int, float] = {}  # user_id -> timestamp последней успешной отправки
 
 
 def is_super(u):
@@ -93,6 +95,15 @@ async def private_handler(m: Message):
         except Exception as e:
             return await m.answer(f"❌ {e}")
 
+    # проверка кулдауна для обычных пользователей
+    user_id = m.from_user.id
+    if not is_super(m.from_user):
+        now = time.monotonic()
+        elapsed = now - last_post_time.get(user_id, -COOLDOWN_SECONDS)
+        if elapsed < COOLDOWN_SECONDS:
+            left = int(COOLDOWN_SECONDS - elapsed) + (1 if (COOLDOWN_SECONDS - elapsed) % 1 else 0)
+            return await m.answer(f"⏳ Подождите ещё {left} сек. перед отправкой следующего сообщения.")
+
     # обычный пользователь: в канал анонимно, в группу с именем
     u = m.from_user
     info = f"\n\n👤 От: {u.full_name} (@{u.username or 'скрыто'})\n🆔 ID: {u.id}"
@@ -109,6 +120,9 @@ async def private_handler(m: Message):
             await send(ADMIN_GROUP_ID, file_id, caption=cap + info)
         else:
             return await m.answer("Поддерживаются текст, фото и видео.")
+
+        if not is_super(m.from_user):
+            last_post_time[user_id] = time.monotonic()
         await m.answer("✅ Отправлено!")
     except Exception as e:
         logging.error(e)
